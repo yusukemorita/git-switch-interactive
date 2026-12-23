@@ -51,6 +51,12 @@ func main() {
 
 	branchMenu := branchmenu.New(currentBranch, otherBranches)
 
+	// Keep each printed option to one terminal row. The redraw logic uses
+	// logical branch rows for cursor movement, which is only valid when the
+	// terminal does not wrap long branch names onto additional rows.
+	fmt.Print("\033[?7l")
+	defer fmt.Print("\033[?7h")
+
 	drawBranches(branchMenu, false)
 
 	for {
