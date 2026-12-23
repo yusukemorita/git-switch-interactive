@@ -4,9 +4,7 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"os/exec"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/pkg/term"
@@ -59,13 +57,11 @@ func main() {
 	branchMenu := branchmenu.New(currentBranch, otherBranches)
 
 	// Branch rows are kept to one terminal row so selection redraws can use
-	// their logical row indexes. The prompt area reserves enough rows for either prompt.
+	// their logical row indexes. Both prompt lines are static after this draw.
 	fmt.Print("\033[?7h")
 	defer fmt.Print("\033[?7h")
 
-	columns := terminalColumns()
-	promptRows := promptAreaRows(columns)
-	drawBranches(branchMenu, columns, promptRows)
+	drawBranches(branchMenu)
 
 	for {
 		input, err := readInput()
@@ -103,10 +99,7 @@ func main() {
 
 		// select/unselect branch for deletion
 		if keycode.Matches(input, keycode.D) {
-			previous := branchMenu.SelectedBranch()
-			wasDeleting := branchMenu.HasBranchesSelectedForDelete()
-			branchMenu.ToggleCurrentForDelete()
-			redrawDeletionState(branchMenu, previous, columns, promptRows, wasDeleting != branchMenu.HasBranchesSelectedForDelete())
+			toggleSelectedForDeletion(&branchMenu)
 		}
 
 		// delete selected branches
@@ -137,93 +130,20 @@ func main() {
 	}
 }
 
-func drawBranches(branchMenu branchmenu.BranchMenu, columns, promptRows int) {
-	drawPrompt(branchMenu, columns, promptRows)
+func drawBranches(branchMenu branchmenu.BranchMenu) {
+	fmt.Print("\033[?7h")
+	fmt.Println(SWITCH_PROMPT)
+	fmt.Println(DELETE_PROMPT)
+	fmt.Print("\033[?7l")
 	fmt.Printf("%s   %s (current)%s\n", COLOUR_CURRENT_BRANCH, branchMenu.Current.Name, COLOUR_RESET)
 	for i := range branchMenu.Others {
 		fmt.Println(formatBranch(branchMenu, i))
 	}
 }
 
-func drawPrompt(branchMenu branchmenu.BranchMenu, columns, promptRows int) {
-	fmt.Print("\033[?7h")
-	prompt := SWITCH_PROMPT
-	if branchMenu.HasBranchesSelectedForDelete() {
-		prompt = DELETE_PROMPT
-	}
-	fmt.Println(prompt)
-	for row := wrappedRows(len(prompt), columns); row < promptRows; row++ {
-		fmt.Println()
-	}
-	fmt.Print("\033[?7l")
-}
-
-func promptAreaRows(columns int) int {
-	rows := wrappedRows(len(SWITCH_PROMPT), columns)
-	if deleteRows := wrappedRows(len(DELETE_PROMPT), columns); deleteRows > rows {
-		rows = deleteRows
-	}
-	return rows
-}
-
-func redrawDeletionState(branchMenu branchmenu.BranchMenu, previousBranch git.Branch, columns, promptRows int, promptChanged bool) {
-	branchIndex := slices.Index(branchMenu.Others, previousBranch)
-	if !promptChanged {
-		redrawBranchRow(branchMenu, branchIndex)
-		return
-	}
-
-	// Return to the top of the fixed-height prompt area without moving the
-	// branch rows. This keeps the list anchored while the prompt text changes.
-	fmt.Printf("\033[%dA", len(branchMenu.Others)+promptRows+1)
-	for row := 0; row < promptRows; row++ {
-		fmt.Print("\r\033[2K")
-		if row+1 < promptRows {
-			fmt.Print("\033[1B")
-		}
-	}
-	if promptRows > 1 {
-		fmt.Printf("\033[%dA", promptRows-1)
-	}
-	fmt.Print("\r")
-	drawPrompt(branchMenu, columns, promptRows)
-	fmt.Printf("\033[%dB\r", len(branchMenu.Others)+1)
-	redrawBranchRow(branchMenu, branchIndex)
-}
-
-func wrappedRows(width, columns int) int {
-	if columns < 1 {
-		return 1
-	}
-	rows := (width + columns - 1) / columns
-	if rows < 1 {
-		return 1
-	}
-	return rows
-}
-
-func terminalColumns() int {
-	tty, err := os.Open("/dev/tty")
-	if err != nil {
-		return 80
-	}
-	defer tty.Close()
-
-	command := exec.Command("stty", "size")
-	command.Stdin = tty
-	output, err := command.Output()
-	if err != nil {
-		return 80
-	}
-	fields := strings.Fields(string(output))
-	if len(fields) != 2 {
-		return 80
-	}
-	columns, err := strconv.Atoi(fields[1])
-	if err != nil || columns < 1 {
-		return 80
-	}
-	return columns
+func toggleSelectedForDeletion(branchMenu *branchmenu.BranchMenu) {
+	branchMenu.ToggleCurrentForDelete()
+	redrawBranchRow(*branchMenu, slices.Index(branchMenu.Others, branchMenu.SelectedBranch()))
 }
 
 // redrawSelectedBranches updates only the two rows whose selection marker changed.

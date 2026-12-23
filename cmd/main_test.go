@@ -10,12 +10,12 @@ import (
 	"github.com/yusukemorita/git-switch-interactive/internal/git"
 )
 
-func TestRedrawDeletionStateDoesNotRedrawUnchangedPrompt(t *testing.T) {
+func TestToggleDeletionOnlyRedrawsSelectedBranchRow(t *testing.T) {
 	menu := branchmenu.New(
 		git.Branch{Name: "main"},
 		[]git.Branch{{Name: "topic-a"}, {Name: "topic-b"}},
 	)
-	menu.SelectedForDelete = []git.Branch{{Name: "topic-a"}}
+	menu.SelectedForDelete = []git.Branch{{Name: "topic-b"}}
 
 	oldStdout := os.Stdout
 	reader, writer, err := os.Pipe()
@@ -23,7 +23,7 @@ func TestRedrawDeletionStateDoesNotRedrawUnchangedPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	os.Stdout = writer
-	redrawDeletionState(menu, menu.SelectedBranch(), 80, 2, false)
+	toggleSelectedForDeletion(&menu)
 	if err := writer.Close(); err != nil {
 		t.Fatal(err)
 	}
