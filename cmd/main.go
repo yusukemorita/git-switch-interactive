@@ -104,8 +104,9 @@ func main() {
 		// select/unselect branch for deletion
 		if keycode.Matches(input, keycode.D) {
 			previous := branchMenu.SelectedBranch()
+			wasDeleting := branchMenu.HasBranchesSelectedForDelete()
 			branchMenu.ToggleCurrentForDelete()
-			redrawDeletionState(branchMenu, previous, columns, promptRows)
+			redrawDeletionState(branchMenu, previous, columns, promptRows, wasDeleting != branchMenu.HasBranchesSelectedForDelete())
 		}
 
 		// delete selected branches
@@ -165,7 +166,13 @@ func promptAreaRows(columns int) int {
 	return rows
 }
 
-func redrawDeletionState(branchMenu branchmenu.BranchMenu, previousBranch git.Branch, columns, promptRows int) {
+func redrawDeletionState(branchMenu branchmenu.BranchMenu, previousBranch git.Branch, columns, promptRows int, promptChanged bool) {
+	branchIndex := slices.Index(branchMenu.Others, previousBranch)
+	if !promptChanged {
+		redrawBranchRow(branchMenu, branchIndex)
+		return
+	}
+
 	// Return to the top of the fixed-height prompt area without moving the
 	// branch rows. This keeps the list anchored while the prompt text changes.
 	fmt.Printf("\033[%dA", len(branchMenu.Others)+promptRows+1)
@@ -181,7 +188,7 @@ func redrawDeletionState(branchMenu branchmenu.BranchMenu, previousBranch git.Br
 	fmt.Print("\r")
 	drawPrompt(branchMenu, columns, promptRows)
 	fmt.Printf("\033[%dB\r", len(branchMenu.Others)+1)
-	redrawBranchRow(branchMenu, slices.Index(branchMenu.Others, previousBranch))
+	redrawBranchRow(branchMenu, branchIndex)
 }
 
 func wrappedRows(width, columns int) int {
