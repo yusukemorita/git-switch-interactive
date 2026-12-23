@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/pkg/term"
@@ -51,13 +53,12 @@ func main() {
 
 	branchMenu := branchmenu.New(currentBranch, otherBranches)
 
-	// Keep each printed option to one terminal row. The redraw logic uses
-	// logical branch rows for cursor movement, which is only valid when the
-	// terminal does not wrap long branch names onto additional rows.
-	fmt.Print("\033[?7l")
+	// Branch rows are kept to one terminal row so selection redraws can use
+	// their logical row indexes. Prompt lines may wrap and are counted separately.
+	fmt.Print("\033[?7h")
 	defer fmt.Print("\033[?7h")
 
-	drawBranches(branchMenu, false)
+	promptRows := drawBranches(branchMenu, false, 0)
 
 	for {
 		input, err := readInput()
@@ -96,7 +97,7 @@ func main() {
 		// select/unselect branch for deletion
 		if keycode.Matches(input, keycode.D) {
 			branchMenu.ToggleCurrentForDelete()
-			drawBranches(branchMenu, true)
+			promptRows = drawBranches(branchMenu, true, promptRows)
 		}
 
 		// delete selected branches
@@ -127,28 +128,64 @@ func main() {
 	}
 }
 
-func drawBranches(branchMenu branchmenu.BranchMenu, redraw bool) {
+func drawBranches(branchMenu branchmenu.BranchMenu, redraw bool, previousPromptRows int) int {
+	prompt := "press ENTER to switch to the selected branch, press \"d\" to select a branch for deletion."
+	if branchMenu.HasBranchesSelectedForDelete() {
+		prompt = "press ENTER to delete the selected branches, press \"d\" to select/unselect a branch for deletion."
+	}
+	promptRows := wrappedRows(len(prompt), terminalColumns())
+
 	if redraw {
-		// Move the cursor up n lines where n is the number of options, setting the new
-		// location to start printing from, effectively redrawing the option list
-		//
-		// This is done by sending a VT100 escape code to the terminal
-		// @see http://www.climagic.org/mirrors/VT100_Escape_Codes.html
-		// ref: https://medium.com/@nexidian/writing-an-interactive-cli-menu-in-golang-d6438b175fb6
-		fmt.Printf("\033[%dA", branchMenu.BranchCount()+1)
+		// Include the wrapped prompt rows in the cursor movement. Branch rows
+		// below the prompt are kept to one terminal row each.
+		fmt.Printf("\033[%dA", len(branchMenu.Others)+previousPromptRows+1)
 	}
 
-	if branchMenu.HasBranchesSelectedForDelete() {
-		fmt.Println("ENTER=del d=toggle")
-	} else {
-		fmt.Println("ENTER=switch d=sel")
-	}
+	fmt.Print("\033[?7h")
+	fmt.Println(prompt)
+	fmt.Print("\033[?7l")
 
 	fmt.Printf("%s   %s (current)%s\n", COLOUR_CURRENT_BRANCH, branchMenu.Current.Name, COLOUR_RESET)
 
 	for i := range branchMenu.Others {
 		fmt.Println(formatBranch(branchMenu, i))
 	}
+	return promptRows
+}
+
+func wrappedRows(width, columns int) int {
+	if columns < 1 {
+		return 1
+	}
+	rows := (width + columns - 1) / columns
+	if rows < 1 {
+		return 1
+	}
+	return rows
+}
+
+func terminalColumns() int {
+	tty, err := os.Open("/dev/tty")
+	if err != nil {
+		return 80
+	}
+	defer tty.Close()
+
+	command := exec.Command("stty", "size")
+	command.Stdin = tty
+	output, err := command.Output()
+	if err != nil {
+		return 80
+	}
+	fields := strings.Fields(string(output))
+	if len(fields) != 2 {
+		return 80
+	}
+	columns, err := strconv.Atoi(fields[1])
+	if err != nil || columns < 1 {
+		return 80
+	}
+	return columns
 }
 
 // redrawSelectedBranches updates only the two rows whose selection marker changed.
