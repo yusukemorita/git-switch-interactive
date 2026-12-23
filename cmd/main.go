@@ -139,9 +139,9 @@ func drawBranches(branchMenu branchmenu.BranchMenu, redraw bool) {
 	}
 
 	if branchMenu.HasBranchesSelectedForDelete() {
-		fmt.Println("press ENTER to delete the selected branches, press \"d\" to select/unselect a branch for deletion.")
+		fmt.Println("ENTER=del d=toggle")
 	} else {
-		fmt.Println("press ENTER to switch to the selected branch, press \"d\" to select a branch for deletion.")
+		fmt.Println("ENTER=switch d=sel")
 	}
 
 	fmt.Printf("%s   %s (current)%s\n", COLOUR_CURRENT_BRANCH, branchMenu.Current.Name, COLOUR_RESET)
