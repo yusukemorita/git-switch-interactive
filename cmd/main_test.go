@@ -10,6 +10,36 @@ import (
 	"github.com/yusukemorita/git-switch-interactive/internal/git"
 )
 
+func TestDrawBranchesPrintsOriginalPromptOnce(t *testing.T) {
+	menu := branchmenu.New(
+		git.Branch{Name: "main"},
+		[]git.Branch{{Name: "topic-a"}},
+	)
+
+	oldStdout := os.Stdout
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = writer
+	drawBranches(menu)
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = oldStdout
+	output, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reader.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if count := strings.Count(string(output), SWITCH_PROMPT); count != 1 {
+		t.Fatalf("expected the original prompt once, got %d occurrences in %q", count, output)
+	}
+}
+
 func TestToggleDeletionOnlyRedrawsSelectedBranchRow(t *testing.T) {
 	menu := branchmenu.New(
 		git.Branch{Name: "main"},

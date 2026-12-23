@@ -35,7 +35,6 @@ Delete all selected branches using ENTER.
 
 const (
 	SWITCH_PROMPT = `press ENTER to switch to the selected branch, press "d" to select a branch for deletion.`
-	DELETE_PROMPT = `press ENTER to delete the selected branches, press "d" to select/unselect a branch for deletion.`
 )
 
 func main() {
@@ -133,7 +132,6 @@ func main() {
 func drawBranches(branchMenu branchmenu.BranchMenu) {
 	fmt.Print("\033[?7h")
 	fmt.Println(SWITCH_PROMPT)
-	fmt.Println(DELETE_PROMPT)
 	fmt.Print("\033[?7l")
 	fmt.Printf("%s   %s (current)%s\n", COLOUR_CURRENT_BRANCH, branchMenu.Current.Name, COLOUR_RESET)
 	for i := range branchMenu.Others {
