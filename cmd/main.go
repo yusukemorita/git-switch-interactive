@@ -66,14 +66,16 @@ func main() {
 
 		// move cursor up
 		if keycode.Matches(input, keycode.UP, keycode.K) {
+			previous := branchMenu.SelectedBranch()
 			branchMenu.CursorUp()
-			drawBranches(branchMenu, true)
+			redrawSelectedBranches(branchMenu, previous)
 		}
 
 		// move cursor down
 		if keycode.Matches(input, keycode.DOWN, keycode.J) {
+			previous := branchMenu.SelectedBranch()
 			branchMenu.CursorDown()
-			drawBranches(branchMenu, true)
+			redrawSelectedBranches(branchMenu, previous)
 		}
 
 		// switch branch
@@ -138,29 +140,54 @@ func drawBranches(branchMenu branchmenu.BranchMenu, redraw bool) {
 
 	fmt.Printf("%s   %s (current)%s\n", COLOUR_CURRENT_BRANCH, branchMenu.Current.Name, COLOUR_RESET)
 
-	for _, branch := range branchMenu.Others {
-		line := ""
-
-		if branch == branchMenu.SelectedBranch() {
-			line += ">"
-		} else {
-			line += " "
-		}
-
-		if slices.Contains(branchMenu.SelectedForDelete, branch) {
-			line += "🗑️ "
-		} else {
-			line += "  "
-		}
-
-		line += branch.Name
-
-		if branch == branchMenu.SelectedBranch() {
-			line = fmt.Sprintf("%s%s%s", COLOUR_SELECTED_BRANCH, line, COLOUR_RESET)
-		}
-
-		fmt.Println(line)
+	for i := range branchMenu.Others {
+		fmt.Println(formatBranch(branchMenu, i))
 	}
+}
+
+// redrawSelectedBranches updates only the two rows whose selection marker changed.
+// The terminal is left on the final branch row after each update.
+func redrawSelectedBranches(branchMenu branchmenu.BranchMenu, previousBranch git.Branch) {
+	previousIndex := slices.Index(branchMenu.Others, previousBranch)
+	selectedIndex := slices.Index(branchMenu.Others, branchMenu.SelectedBranch())
+	if previousIndex == selectedIndex {
+		return
+	}
+	redrawBranchRow(branchMenu, previousIndex)
+	redrawBranchRow(branchMenu, selectedIndex)
+}
+
+func redrawBranchRow(branchMenu branchmenu.BranchMenu, index int) {
+	if index < 0 {
+		return
+	}
+	linesUp := len(branchMenu.Others) - 1 - index
+	if linesUp > 0 {
+		fmt.Printf("\033[%dA", linesUp)
+	}
+	fmt.Printf("\r\033[2K%s", formatBranch(branchMenu, index))
+	if linesUp > 0 {
+		fmt.Printf("\r\033[%dB", linesUp)
+	}
+}
+
+func formatBranch(branchMenu branchmenu.BranchMenu, index int) string {
+	branch := branchMenu.Others[index]
+	selected := branch == branchMenu.SelectedBranch()
+	line := " "
+	if selected {
+		line = ">"
+	}
+	if slices.Contains(branchMenu.SelectedForDelete, branch) {
+		line += "🗑️ "
+	} else {
+		line += "  "
+	}
+	line += branch.Name
+	if selected {
+		line = fmt.Sprintf("%s%s%s", COLOUR_SELECTED_BRANCH, line, COLOUR_RESET)
+	}
+	return line
 }
 
 func readInput() ([]byte, error) {
