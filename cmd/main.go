@@ -35,6 +35,11 @@ Delete all selected branches using ENTER.
 
 `
 
+const (
+	SWITCH_PROMPT = `press ENTER to switch to the selected branch, press "d" to select a branch for deletion.`
+	DELETE_PROMPT = `press ENTER to delete the selected branches, press "d" to select/unselect a branch for deletion.`
+)
+
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--help" {
 		fmt.Print(HELP_TEXT)
@@ -54,11 +59,13 @@ func main() {
 	branchMenu := branchmenu.New(currentBranch, otherBranches)
 
 	// Branch rows are kept to one terminal row so selection redraws can use
-	// their logical row indexes. Prompt lines may wrap and are counted separately.
+	// their logical row indexes. The prompt area reserves enough rows for either prompt.
 	fmt.Print("\033[?7h")
 	defer fmt.Print("\033[?7h")
 
-	promptRows := drawBranches(branchMenu, false, 0)
+	columns := terminalColumns()
+	promptRows := promptAreaRows(columns)
+	drawBranches(branchMenu, columns, promptRows)
 
 	for {
 		input, err := readInput()
@@ -96,8 +103,9 @@ func main() {
 
 		// select/unselect branch for deletion
 		if keycode.Matches(input, keycode.D) {
+			previous := branchMenu.SelectedBranch()
 			branchMenu.ToggleCurrentForDelete()
-			promptRows = drawBranches(branchMenu, true, promptRows)
+			redrawDeletionState(branchMenu, previous, columns, promptRows)
 		}
 
 		// delete selected branches
@@ -128,29 +136,52 @@ func main() {
 	}
 }
 
-func drawBranches(branchMenu branchmenu.BranchMenu, redraw bool, previousPromptRows int) int {
-	prompt := "press ENTER to switch to the selected branch, press \"d\" to select a branch for deletion."
-	if branchMenu.HasBranchesSelectedForDelete() {
-		prompt = "press ENTER to delete the selected branches, press \"d\" to select/unselect a branch for deletion."
-	}
-	promptRows := wrappedRows(len(prompt), terminalColumns())
-
-	if redraw {
-		// Include the wrapped prompt rows in the cursor movement. Branch rows
-		// below the prompt are kept to one terminal row each.
-		fmt.Printf("\033[%dA", len(branchMenu.Others)+previousPromptRows+1)
-	}
-
-	fmt.Print("\033[?7h")
-	fmt.Println(prompt)
-	fmt.Print("\033[?7l")
-
+func drawBranches(branchMenu branchmenu.BranchMenu, columns, promptRows int) {
+	drawPrompt(branchMenu, columns, promptRows)
 	fmt.Printf("%s   %s (current)%s\n", COLOUR_CURRENT_BRANCH, branchMenu.Current.Name, COLOUR_RESET)
-
 	for i := range branchMenu.Others {
 		fmt.Println(formatBranch(branchMenu, i))
 	}
-	return promptRows
+}
+
+func drawPrompt(branchMenu branchmenu.BranchMenu, columns, promptRows int) {
+	fmt.Print("\033[?7h")
+	prompt := SWITCH_PROMPT
+	if branchMenu.HasBranchesSelectedForDelete() {
+		prompt = DELETE_PROMPT
+	}
+	fmt.Println(prompt)
+	for row := wrappedRows(len(prompt), columns); row < promptRows; row++ {
+		fmt.Println()
+	}
+	fmt.Print("\033[?7l")
+}
+
+func promptAreaRows(columns int) int {
+	rows := wrappedRows(len(SWITCH_PROMPT), columns)
+	if deleteRows := wrappedRows(len(DELETE_PROMPT), columns); deleteRows > rows {
+		rows = deleteRows
+	}
+	return rows
+}
+
+func redrawDeletionState(branchMenu branchmenu.BranchMenu, previousBranch git.Branch, columns, promptRows int) {
+	// Return to the top of the fixed-height prompt area without moving the
+	// branch rows. This keeps the list anchored while the prompt text changes.
+	fmt.Printf("\033[%dA", len(branchMenu.Others)+promptRows+1)
+	for row := 0; row < promptRows; row++ {
+		fmt.Print("\r\033[2K")
+		if row+1 < promptRows {
+			fmt.Print("\033[1B")
+		}
+	}
+	if promptRows > 1 {
+		fmt.Printf("\033[%dA", promptRows-1)
+	}
+	fmt.Print("\r")
+	drawPrompt(branchMenu, columns, promptRows)
+	fmt.Printf("\033[%dB\r", len(branchMenu.Others)+1)
+	redrawBranchRow(branchMenu, slices.Index(branchMenu.Others, previousBranch))
 }
 
 func wrappedRows(width, columns int) int {
