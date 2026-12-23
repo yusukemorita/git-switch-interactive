@@ -204,7 +204,9 @@ func redrawBranchRow(branchMenu branchmenu.BranchMenu, index int) {
 	if index < 0 {
 		return
 	}
-	linesUp := len(branchMenu.Others) - 1 - index
+	// The cursor is on the blank row after the final branch because the menu
+	// rows were printed with Println, so the last branch is one row up.
+	linesUp := len(branchMenu.Others) - index
 	if linesUp > 0 {
 		fmt.Printf("\033[%dA", linesUp)
 	}
