@@ -1,5 +1,0 @@
-{"version": 2, "width": 90, "height": 24, "timestamp": 1798097292, "env": {"TERM": "xterm-256color", "SHELL": "/bin/zsh"}}
-[0.313, "o", "press ENTER to switch to the selected branch, press \"d\" to select a branch for deletion.\r\n\r\n\u001b[32m   main (current)\u001b[0m\r\n\u001b[34m>  topic-a\u001b[0m\r\n   topic-b\r\n"]
-[1.119, "o", "\u001b[5A\u001b[2Kpress ENTER to delete the selected branches, press \"d\" to select/unselect a branch for\r\n\u001b[2Kdeletion.\r\n\u001b[3B\u001b[2A\u001b[2K\u001b[34m>🗑️ topic-a\u001b[0m\r\n\u001b[1B"]
-[1.924, "o", "\u001b[2A\u001b[2K 🗑️ topic-a\r\n\u001b[2K\u001b[34m>  topic-b\u001b[0m\r\n"]
-[2.729, "o", "\u001b[5A\u001b[2Kpress ENTER to delete the selected branches, press \"d\" to select/unselect a branch for\r\n\u001b[2Kdeletion.\r\n\u001b[3B\u001b[1A\u001b[2K\u001b[34m>🗑️ topic-b\u001b[0m\r\n"]
