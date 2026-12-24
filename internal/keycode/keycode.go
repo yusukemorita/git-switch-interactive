@@ -16,6 +16,10 @@ var (
 )
 
 func Matches(input []byte, keycodes ...[3]byte) bool {
+	if len(input) < 3 {
+		return false
+	}
+
 	for _, keycode := range keycodes {
 		if input[0] == keycode[0] && input[1] == keycode[1] && input[2] == keycode[2] {
 			return true
