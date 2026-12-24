@@ -51,7 +51,7 @@ func main() {
 
 	branchMenu := branchmenu.New(currentBranch, otherBranches)
 
-	drawBranches(branchMenu, false)
+	drawBranches(branchMenu)
 
 	for {
 		input, err := readInput()
@@ -66,14 +66,16 @@ func main() {
 
 		// move cursor up
 		if keycode.Matches(input, keycode.UP, keycode.K) {
+			previousIndex := branchMenu.CursorIndex()
 			branchMenu.CursorUp()
-			drawBranches(branchMenu, true)
+			drawNavigation(branchMenu, previousIndex)
 		}
 
 		// move cursor down
 		if keycode.Matches(input, keycode.DOWN, keycode.J) {
+			previousIndex := branchMenu.CursorIndex()
 			branchMenu.CursorDown()
-			drawBranches(branchMenu, true)
+			drawNavigation(branchMenu, previousIndex)
 		}
 
 		// switch branch
@@ -88,7 +90,8 @@ func main() {
 		// select/unselect branch for deletion
 		if keycode.Matches(input, keycode.D) {
 			branchMenu.ToggleCurrentForDelete()
-			drawBranches(branchMenu, true)
+			drawPrompt(branchMenu)
+			drawSelectedRow(branchMenu)
 		}
 
 		// delete selected branches
@@ -119,48 +122,72 @@ func main() {
 	}
 }
 
-func drawBranches(branchMenu branchmenu.BranchMenu, redraw bool) {
-	if redraw {
-		// Move the cursor up n lines where n is the number of options, setting the new
-		// location to start printing from, effectively redrawing the option list
-		//
-		// This is done by sending a VT100 escape code to the terminal
-		// @see http://www.climagic.org/mirrors/VT100_Escape_Codes.html
-		// ref: https://medium.com/@nexidian/writing-an-interactive-cli-menu-in-golang-d6438b175fb6
-		fmt.Printf("\033[%dA", branchMenu.BranchCount()+1)
+func drawBranches(branchMenu branchmenu.BranchMenu) {
+	fmt.Println("press ENTER to switch to the selected branch, press \"d\" to select a branch for deletion.")
+	fmt.Printf("%s   %s (current)%s\n", COLOUR_CURRENT_BRANCH, branchMenu.Current.Name, COLOUR_RESET)
+	for i := range branchMenu.Others {
+		fmt.Println(branchRow(branchMenu, i))
 	}
+}
 
+func drawPrompt(branchMenu branchmenu.BranchMenu) {
+	fmt.Printf("\033[%dA\033[2K", branchMenu.BranchCount()+1)
 	if branchMenu.HasBranchesSelectedForDelete() {
 		fmt.Println("press ENTER to delete the selected branches, press \"d\" to select/unselect a branch for deletion.")
 	} else {
 		fmt.Println("press ENTER to switch to the selected branch, press \"d\" to select a branch for deletion.")
 	}
+	// Restore the cursor below the menu for subsequent targeted redraws.
+	fmt.Printf("\033[%dB", branchMenu.BranchCount())
+}
 
-	fmt.Printf("%s   %s (current)%s\n", COLOUR_CURRENT_BRANCH, branchMenu.Current.Name, COLOUR_RESET)
-
-	for _, branch := range branchMenu.Others {
-		line := ""
-
-		if branch == branchMenu.SelectedBranch() {
-			line += ">"
-		} else {
-			line += " "
-		}
-
-		if slices.Contains(branchMenu.SelectedForDelete, branch) {
-			line += "🗑️ "
-		} else {
-			line += "  "
-		}
-
-		line += branch.Name
-
-		if branch == branchMenu.SelectedBranch() {
-			line = fmt.Sprintf("%s%s%s", COLOUR_SELECTED_BRANCH, line, COLOUR_RESET)
-		}
-
-		fmt.Println(line)
+func drawNavigation(branchMenu branchmenu.BranchMenu, previousIndex int) {
+	newIndex := branchMenu.CursorIndex()
+	// The cursor starts below the menu. Move to the old branch row.
+	fmt.Printf("\033[%dA", branchMenu.BranchCount()+1-previousIndex-2)
+	drawBranchRow(branchMenu, previousIndex)
+	// After printing the old row, move to the new row without touching intervening rows.
+	if newIndex > previousIndex {
+		fmt.Printf("\033[%dB", newIndex-previousIndex-1)
+	} else if newIndex < previousIndex {
+		fmt.Printf("\033[%dA", previousIndex-newIndex+1)
 	}
+	drawBranchRow(branchMenu, newIndex)
+	fmt.Printf("\033[%dB", len(branchMenu.Others)-newIndex-1)
+}
+
+func drawSelectedRow(branchMenu branchmenu.BranchMenu) {
+	// Return to the line after the prompt, then move to the selected branch row.
+	fmt.Printf("\033[%dA", branchMenu.BranchCount()+1)
+	fmt.Printf("\033[%dB", branchMenu.CursorIndex()+2)
+	drawBranchRow(branchMenu, branchMenu.CursorIndex())
+	fmt.Printf("\033[%dB", len(branchMenu.Others)-branchMenu.CursorIndex()-1)
+}
+
+func drawBranchRow(branchMenu branchmenu.BranchMenu, index int) {
+	fmt.Printf("\033[2K%s\n", branchRow(branchMenu, index))
+}
+
+func branchRow(branchMenu branchmenu.BranchMenu, index int) string {
+	branch := branchMenu.Others[index]
+	line := " "
+	if index == branchMenu.CursorIndex() {
+		line = ">"
+	}
+
+	if slices.Contains(branchMenu.SelectedForDelete, branch) {
+		line += "🗑️ "
+	} else {
+		line += "  "
+	}
+
+	line += branch.Name
+
+	if index == branchMenu.CursorIndex() {
+		line = fmt.Sprintf("%s%s%s", COLOUR_SELECTED_BRANCH, line, COLOUR_RESET)
+	}
+
+	return line
 }
 
 func readInput() ([]byte, error) {
