@@ -32,6 +32,13 @@ func TestCLIListsEachBranch(t *testing.T) {
 	binary := buildCLI(t)
 	repo := makeTestRepository(t)
 	output := runInPTY(t, repo, binary, "q", "")
+	assertTerminalView(t, output, `
+		press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
+
+		   main (current)
+		>  topic-a
+		   topic-b
+	`)
 	assert.Equal(t, dedent(`
 		press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
 
@@ -44,82 +51,80 @@ func TestCLIListsEachBranch(t *testing.T) {
 func TestCLIMovesCursorUpAndDown(t *testing.T) {
 	binary := buildCLI(t)
 	repo := makeTestRepository(t)
-	steps := map[string]struct {
+	steps := []struct {
+		name     string
 		key      rune
 		expected string
 	}{
-		"initial render": {
-			expected: `
+		{
+			name: "initial render",
+			expected: dedent(`
 				press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
 
 				   main (current)
 				>  topic-a
 				   topic-b
-			`,
+			`),
 		},
-		"j: topic-a → topic-b": {
-			key: 'j',
-			expected: `
+		{
+			name: "j: topic-a → topic-b",
+			key:  'j',
+			expected: dedent(`
 				press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
 
 				   main (current)
 				   topic-a
 				>  topic-b
-			`,
+			`),
 		},
-		"k: topic-b → topic-a": {
-			key: 'k',
-			expected: `
+		{
+			name: "k: topic-b → topic-a",
+			key:  'k',
+			expected: dedent(`
 				press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
 
 				   main (current)
 				>  topic-a
 				   topic-b
-			`,
+			`),
 		},
-		"j: topic-a → topic-b again": {
-			key: 'j',
-			expected: `
+		{
+			name: "j: topic-a → topic-b again",
+			key:  'j',
+			expected: dedent(`
 				press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
 
 				   main (current)
 				   topic-a
 				>  topic-b
-			`,
+			`),
 		},
-		"k: topic-b → topic-a again": {
-			key: 'k',
-			expected: `
+		{
+			name: "k: topic-b → topic-a again",
+			key:  'k',
+			expected: dedent(`
 				press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
 
 				   main (current)
 				>  topic-a
 				   topic-b
-			`,
+			`),
 		},
-	}
-	stepNames := []string{
-		"initial render",
-		"j: topic-a → topic-b",
-		"k: topic-b → topic-a",
-		"j: topic-a → topic-b again",
-		"k: topic-b → topic-a again",
 	}
 
 	var input strings.Builder
-	clearCounts := make([]int, 0, len(stepNames)-1)
-	for i, name := range stepNames[1:] {
-		input.WriteRune(steps[name].key)
+	clearCounts := make([]int, 0, len(steps)-1)
+	for i, step := range steps[1:] {
+		input.WriteRune(step.key)
 		clearCounts = append(clearCounts, (i+1)*2)
 	}
 	input.WriteRune('q')
 	output := runInPTY(t, repo, binary, input.String(), "")
 
 	gotViews := terminalViewsAfterRedraws(output, 90, clearCounts...)
-	require.Len(t, gotViews, len(stepNames), "capture initial view and one full view after each cursor key")
-	for i, name := range stepNames {
-		expected := strings.TrimSuffix(dedent(steps[name].expected), "\n")
-		assert.Equal(t, expected, gotViews[i], "full terminal view after %s", name)
+	require.Len(t, gotViews, len(steps), "capture initial view and one full view after each cursor key")
+	for i, step := range steps {
+		assert.Equal(t, strings.TrimSuffix(step.expected, "\n"), gotViews[i], "full terminal view after %s", step.name)
 	}
 	assert.Equal(t, 8, strings.Count(output, "\033[2K"), "navigation should clear only the old and new branch rows")
 	assert.NotContains(t, output, "\033[0B", "a zero-distance cursor move is interpreted as one line down")
@@ -129,6 +134,13 @@ func TestCLISwitchesBranch(t *testing.T) {
 	binary := buildCLI(t)
 	repo := makeTestRepository(t)
 	output := runInPTY(t, repo, binary, "j"+ENTER, "")
+	assertTerminalView(t, output, `
+		press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
+
+		   main (current)
+		   topic-a
+		>  topic-b
+	`)
 	assert.Equal(t, dedent(`
 		press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
 
@@ -145,6 +157,15 @@ func TestCLIDeletesBranches(t *testing.T) {
 	binary := buildCLI(t)
 	repo := makeTestRepository(t)
 	output := runInPTY(t, repo, binary, "djd"+ENTER+"y", "deleted branches: topic-a, topic-b")
+	assertTerminalView(t, output, `
+		press ENTER to delete the selected branches, press "d" to select/unselect a branch for
+		deletion.
+		   main (current)
+		 🗑️ topic-a
+		>🗑️ topic-b
+		Are you sure you want to delete the selected branches? [y/n]
+		deleted branches: topic-a, topic-b
+	`)
 	assert.Equal(t, dedent(`
 		press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
 
@@ -173,6 +194,13 @@ func TestCLIDeletionPromptWrapKeepsBranchRowsAligned(t *testing.T) {
 	repo := makeTestRepository(t)
 	output := runInPTY(t, repo, binary, "djq", "")
 
+	assertTerminalView(t, output, `
+		press ENTER to delete the selected branches, press "d" to select/unselect a branch for
+		deletion.
+		   main (current)
+		 🗑️ topic-a
+		>  topic-b
+	`)
 	require.Equal(t, dedent(`
 		press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
 
@@ -193,6 +221,15 @@ func TestCLIDeclinesBranchDeletion(t *testing.T) {
 	binary := buildCLI(t)
 	repo := makeTestRepository(t)
 	output := runInPTY(t, repo, binary, "d"+ENTER+"n", `Input does not match "y", ignoring`)
+	assertTerminalView(t, output, `
+		press ENTER to delete the selected branches, press "d" to select/unselect a branch for
+		deletion.
+		   main (current)
+		>🗑️ topic-a
+		   topic-b
+		Are you sure you want to delete the selected branches? [y/n]
+		Input does not match "y", ignoring
+	`)
 	assert.Equal(t, dedent(`
 		press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
 
@@ -217,6 +254,16 @@ func normalizeTerminalOutput(output string) string {
 }
 
 func terminalViewsAfterRedraws(output string, columns int, clearCounts ...int) []string {
+	views, _ := terminalOutputViews(output, columns, clearCounts...)
+	return views
+}
+
+func terminalViewAtEnd(output string, columns int) string {
+	_, view := terminalOutputViews(output, columns)
+	return view
+}
+
+func terminalOutputViews(output string, columns int, clearCounts ...int) ([]string, string) {
 	output = restoreExpectUTF8(output)
 	const rows = 24
 	screen := make([][]string, rows)
@@ -295,7 +342,12 @@ func terminalViewsAfterRedraws(output string, columns int, clearCounts ...int) [
 			}
 		}
 	}
-	return views
+	return views, terminalView(screen)
+}
+
+func assertTerminalView(t *testing.T, output, expected string) {
+	t.Helper()
+	assert.Equal(t, strings.TrimSuffix(dedent(expected), "\n"), terminalViewAtEnd(output, 90))
 }
 
 func terminalView(screen [][]string) string {
