@@ -1,0 +1,302 @@
+package e2e
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const (
+	ENTER = "\r"
+)
+
+var ansiCSI = regexp.MustCompile("\x1b\\[[0-?]*[ -/]*[@-~]")
+
+func TestCLIListsEachBranch(t *testing.T) {
+	binary := buildCLI(t)
+	repo := makeTestRepository(t)
+	output := runInPTY(t, repo, binary, "q", "", 3)
+	assert.Equal(t, dedent(`
+		press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
+		   main (current)
+		>  topic-a
+		   topic-b
+	`), normalizeTerminalOutput(output), "complete CLI output")
+}
+
+func TestCLIMovesCursorUpAndDown(t *testing.T) {
+	binary := buildCLI(t)
+	repo := makeTestRepository(t)
+	output := runInPTY(t, repo, binary, "jkq", "", 3)
+	assert.Equal(t, dedent(`
+		press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
+		   main (current)
+		>  topic-a
+		   topic-b
+		press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
+		   main (current)
+		   topic-a
+		>  topic-b
+		press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
+		   main (current)
+		>  topic-a
+		   topic-b
+	`), normalizeTerminalOutput(output), "complete CLI output")
+}
+
+func TestCLISwitchesBranch(t *testing.T) {
+	binary := buildCLI(t)
+	repo := makeTestRepository(t)
+	output := runInPTY(t, repo, binary, "j"+ENTER, "", 3)
+	assert.Equal(t, dedent(`
+		press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
+		   main (current)
+		>  topic-a
+		   topic-b
+		press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
+		   main (current)
+		   topic-a
+		>  topic-b
+	`), normalizeTerminalOutput(output), "complete CLI output")
+	assertCurrentBranch(t, repo, "topic-b")
+}
+
+func TestCLIDeletesBranches(t *testing.T) {
+	binary := buildCLI(t)
+	repo := makeTestRepository(t)
+	output := runInPTY(t, repo, binary, "djd"+ENTER+"y", "deleted branches: topic-a, topic-b", 3)
+	assert.Equal(t, dedent(`
+		press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
+		   main (current)
+		>  topic-a
+		   topic-b
+		press ENTER to delete the selected branches, press "d" to select/unselect a branch for deletion.
+		   main (current)
+		>🗑️ topic-a
+		   topic-b
+		press ENTER to delete the selected branches, press "d" to select/unselect a branch for deletion.
+		   main (current)
+		 🗑️ topic-a
+		>  topic-b
+		press ENTER to delete the selected branches, press "d" to select/unselect a branch for deletion.
+		   main (current)
+		 🗑️ topic-a
+		>🗑️ topic-b
+		Are you sure you want to delete the selected branches? [y/n]
+		deleted branches: topic-a, topic-b
+	`), normalizeTerminalOutput(output), "complete CLI output")
+	assertCurrentBranch(t, repo, "main")
+	assertBranchExists(t, repo, "topic-a", false)
+	assertBranchExists(t, repo, "topic-b", false)
+}
+
+func TestCLIDeclinesBranchDeletion(t *testing.T) {
+	binary := buildCLI(t)
+	repo := makeTestRepository(t)
+	output := runInPTY(t, repo, binary, "d"+ENTER+"n", `Input does not match "y", ignoring`, 3)
+	assert.Equal(t, dedent(`
+		press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
+		   main (current)
+		>  topic-a
+		   topic-b
+		press ENTER to delete the selected branches, press "d" to select/unselect a branch for deletion.
+		   main (current)
+		>🗑️ topic-a
+		   topic-b
+		Are you sure you want to delete the selected branches? [y/n]
+		Input does not match "y", ignoring
+	`), normalizeTerminalOutput(output), "complete CLI output")
+	assertCurrentBranch(t, repo, "main")
+	assertBranchExists(t, repo, "topic-a", true)
+}
+
+func normalizeTerminalOutput(output string) string {
+	output = ansiCSI.ReplaceAllString(output, "")
+	output = strings.TrimSuffix(output, "^D\b\b")
+	return strings.ReplaceAll(output, "\r\n", "\n")
+}
+
+func dedent(text string) string {
+	text = strings.TrimPrefix(text, "\n")
+	lines := strings.Split(text, "\n")
+	indent := -1
+	for _, line := range lines {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		leadingWhitespace := len(line) - len(strings.TrimLeft(line, " \t"))
+		if indent == -1 || leadingWhitespace < indent {
+			indent = leadingWhitespace
+		}
+	}
+	for i, line := range lines {
+		if strings.TrimSpace(line) == "" {
+			lines[i] = ""
+			continue
+		}
+		lines[i] = line[indent:]
+	}
+	return strings.Join(lines, "\n")
+}
+
+func buildCLI(t *testing.T) string {
+	t.Helper()
+	binary := filepath.Join(t.TempDir(), "git-switch-interactive")
+	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
+	require.NoError(t, err)
+	command := exec.Command("go", "build", "-o", binary, "./cmd")
+	command.Dir = repoRoot
+	output, err := command.CombinedOutput()
+	require.NoError(t, err, "build CLI:\n%s", output)
+	return binary
+}
+
+func makeTestRepository(t *testing.T) string {
+	return makeTestRepositoryWithBranches(t, "topic-a", "topic-b")
+}
+
+func makeTestRepositoryWithBranches(t *testing.T, branchNames ...string) string {
+	t.Helper()
+	repo := t.TempDir()
+	commands := [][]string{
+		{"git", "init", "-b", "main"},
+		{"git", "config", "user.name", "Test"},
+		{"git", "config", "user.email", "test@example.com"},
+		{"git", "commit", "--allow-empty", "-m", "initial", "--date", "2020-01-01T00:00:00Z"},
+	}
+	for _, args := range commands {
+		command := exec.Command(args[0], args[1:]...)
+		command.Dir = repo
+		output, err := command.CombinedOutput()
+		require.NoError(t, err, "%v:\n%s", args, output)
+	}
+	for i, branchName := range branchNames {
+		commands := [][]string{
+			{"branch", branchName},
+			{"switch", branchName},
+		}
+		for _, args := range commands {
+			runGitCommand(t, repo, args...)
+		}
+		commitDate := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, len(branchNames)-i).Format(time.RFC3339)
+		command := exec.Command("git", "commit", "--allow-empty", "-m", "branch commit")
+		command.Dir = repo
+		command.Env = append(os.Environ(), "GIT_AUTHOR_DATE="+commitDate, "GIT_COMMITTER_DATE="+commitDate)
+		output, err := command.CombinedOutput()
+		require.NoError(t, err, "create commit for %s:\n%s", branchName, output)
+		runGitCommand(t, repo, "switch", "main")
+	}
+	return repo
+}
+
+func runGitCommand(t *testing.T, repo string, args ...string) {
+	t.Helper()
+	command := exec.Command("git", args...)
+	command.Dir = repo
+	output, err := command.CombinedOutput()
+	require.NoError(t, err, "%v:\n%s", args, output)
+}
+
+func assertCurrentBranch(t *testing.T, repo, want string) {
+	t.Helper()
+	currentBranch, err := exec.Command("git", "-C", repo, "branch", "--show-current").Output()
+	require.NoError(t, err)
+	assert.Equal(t, want, strings.TrimSpace(string(currentBranch)))
+}
+
+func assertBranchExists(t *testing.T, repo, branch string, want bool) {
+	t.Helper()
+	_, err := exec.Command("git", "-C", repo, "show-ref", "--verify", "--quiet", "refs/heads/"+branch).Output()
+	assert.Equal(t, want, err == nil, "%s branch presence (git error: %v)", branch, err)
+}
+
+func runInPTY(t *testing.T, repo, binary, input, completionOutput string, branchCount int) string {
+	t.Helper()
+	args := []string{"-q", "-c", binary, "/dev/null"}
+	if runtime.GOOS == "darwin" {
+		args = []string{"-q", "/dev/null", binary}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, "script", args...)
+	command.Dir = repo
+	stdin, err := command.StdinPipe()
+	require.NoError(t, err)
+	stdoutReader, stdoutWriter := io.Pipe()
+	command.Stdout = stdoutWriter
+	var stderr bytes.Buffer
+	command.Stderr = &stderr
+	require.NoError(t, command.Start())
+	output := &bytes.Buffer{}
+	reader := bufio.NewReader(stdoutReader)
+	for !strings.Contains(output.String(), ">  topic-a") {
+		line, err := reader.ReadString('\n')
+		output.WriteString(line)
+		if err != nil {
+			_ = command.Process.Kill()
+			_ = command.Wait()
+			require.NoError(t, err, "CLI did not render its initial menu:\n%s\n%s", output, stderr.String())
+		}
+	}
+	time.Sleep(50 * time.Millisecond)
+	redrawCount := 0
+	for _, key := range input {
+		_, err := stdin.Write([]byte(string(key)))
+		require.NoError(t, err, "send key %q", key)
+		if strings.ContainsRune("djk", key) {
+			redrawCount++
+			readPTYOutputUntilCount(t, reader, output, fmt.Sprintf("\033[%dA", branchCount+1), redrawCount, &stderr)
+			time.Sleep(50 * time.Millisecond)
+		}
+		if string(key) == ENTER && strings.Contains(input, "d") {
+			readPTYOutputUntil(t, reader, output, "Are you sure you want to delete", &stderr)
+			time.Sleep(50 * time.Millisecond)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if strings.Contains(input, "d") {
+		readPTYOutputUntil(t, reader, output, completionOutput, &stderr)
+	}
+	require.NoError(t, stdin.Close())
+	readOutputDone := make(chan error, 1)
+	go func() {
+		_, err := output.ReadFrom(reader)
+		readOutputDone <- err
+	}()
+	err = command.Wait()
+	require.NoError(t, stdoutWriter.Close())
+	require.NoError(t, <-readOutputDone)
+	require.NoError(t, err, "CLI PTY run failed:\n%s\n%s", output, stderr.String())
+	return output.String()
+}
+
+func readPTYOutputUntil(t *testing.T, reader *bufio.Reader, output *bytes.Buffer, marker string, stderr *bytes.Buffer) {
+	t.Helper()
+	for !strings.Contains(output.String(), marker) {
+		line, err := reader.ReadString('\n')
+		output.WriteString(line)
+		require.NoError(t, err, "CLI output did not contain %q:\n%s\n%s", marker, output, stderr.String())
+	}
+}
+
+func readPTYOutputUntilCount(t *testing.T, reader *bufio.Reader, output *bytes.Buffer, marker string, count int, stderr *bytes.Buffer) {
+	t.Helper()
+	for strings.Count(output.String(), marker) < count {
+		line, err := reader.ReadString('\n')
+		output.WriteString(line)
+		require.NoError(t, err, "CLI output did not contain %q %d times:\n%s\n%s", marker, count, output, stderr.String())
+	}
+}
