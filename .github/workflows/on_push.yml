@@ -1,6 +1,6 @@
 name: Go
 
-on: [push]
+on: [push, pull_request]
 
 jobs:
   build:
@@ -15,6 +15,9 @@ jobs:
 
       - name: build
         run: go build cmd/main.go
+
+      - name: test
+        run: go test ./...
 
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v6
