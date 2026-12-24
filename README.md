@@ -6,17 +6,22 @@ A simple tool to interactively switch (and delete) git branches.
 
 ![usage demonstration](./usage.mov)
 
-
 ## Installation
 
-```
+```sh
 go install github.com/yusukemorita/git-switch-interactive@latest
 ```
 
-or build locally
+or build binary locally to the current directory
 
+```sh
+make build
 ```
-go build -o git-switch-interactive cmd/main.go; mv ./git-switch-interactive ~/go/bin/
+
+or build binary locally and move to $HOME/go/bin
+
+```sh
+make install
 ```
 
 ## Releasing a new version
