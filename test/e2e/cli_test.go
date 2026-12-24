@@ -57,6 +57,7 @@ func TestCLIMovesCursorUpAndDown(t *testing.T) {
 		>  topic-a
 	`), normalizeTerminalOutput(output))
 	assert.Equal(t, 8, strings.Count(output, "\033[2K"), "navigation should clear only the old and new branch rows")
+	assert.NotContains(t, output, "\033[0B", "a zero-distance cursor move is interpreted as one line down")
 }
 
 func TestCLISwitchesBranch(t *testing.T) {

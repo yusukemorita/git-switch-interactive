@@ -148,20 +148,26 @@ func drawNavigation(branchMenu branchmenu.BranchMenu, previousIndex int) {
 	drawBranchRow(branchMenu, previousIndex)
 	// After printing the old row, move to the new row without touching intervening rows.
 	if newIndex > previousIndex {
-		fmt.Printf("\033[%dB", newIndex-previousIndex-1)
+		moveCursorDown(newIndex - previousIndex - 1)
 	} else if newIndex < previousIndex {
 		fmt.Printf("\033[%dA", previousIndex-newIndex+1)
 	}
 	drawBranchRow(branchMenu, newIndex)
-	fmt.Printf("\033[%dB", len(branchMenu.Others)-newIndex-1)
+	moveCursorDown(len(branchMenu.Others) - newIndex - 1)
 }
 
 func drawSelectedRow(branchMenu branchmenu.BranchMenu) {
 	// Return to the line after the prompt, then move to the selected branch row.
 	fmt.Printf("\033[%dA", branchMenu.BranchCount()+1)
-	fmt.Printf("\033[%dB", branchMenu.CursorIndex()+2)
+	moveCursorDown(branchMenu.CursorIndex() + 2)
 	drawBranchRow(branchMenu, branchMenu.CursorIndex())
-	fmt.Printf("\033[%dB", len(branchMenu.Others)-branchMenu.CursorIndex()-1)
+	moveCursorDown(len(branchMenu.Others) - branchMenu.CursorIndex() - 1)
+}
+
+func moveCursorDown(lines int) {
+	if lines > 0 {
+		fmt.Printf("\033[%dB", lines)
+	}
 }
 
 func drawBranchRow(branchMenu branchmenu.BranchMenu, index int) {
