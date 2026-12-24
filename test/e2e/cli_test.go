@@ -44,80 +44,82 @@ func TestCLIListsEachBranch(t *testing.T) {
 func TestCLIMovesCursorUpAndDown(t *testing.T) {
 	binary := buildCLI(t)
 	repo := makeTestRepository(t)
-	steps := []struct {
-		name     string
+	steps := map[string]struct {
 		key      rune
 		expected string
 	}{
-		{
-			name: "initial render",
-			expected: dedent(`
+		"initial render": {
+			expected: `
 				press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
 
 				   main (current)
 				>  topic-a
 				   topic-b
-			`),
+			`,
 		},
-		{
-			name: "j: topic-a → topic-b",
-			key:  'j',
-			expected: dedent(`
+		"j: topic-a → topic-b": {
+			key: 'j',
+			expected: `
 				press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
 
 				   main (current)
 				   topic-a
 				>  topic-b
-			`),
+			`,
 		},
-		{
-			name: "k: topic-b → topic-a",
-			key:  'k',
-			expected: dedent(`
+		"k: topic-b → topic-a": {
+			key: 'k',
+			expected: `
 				press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
 
 				   main (current)
 				>  topic-a
 				   topic-b
-			`),
+			`,
 		},
-		{
-			name: "j: topic-a → topic-b again",
-			key:  'j',
-			expected: dedent(`
+		"j: topic-a → topic-b again": {
+			key: 'j',
+			expected: `
 				press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
 
 				   main (current)
 				   topic-a
 				>  topic-b
-			`),
+			`,
 		},
-		{
-			name: "k: topic-b → topic-a again",
-			key:  'k',
-			expected: dedent(`
+		"k: topic-b → topic-a again": {
+			key: 'k',
+			expected: `
 				press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
 
 				   main (current)
 				>  topic-a
 				   topic-b
-			`),
+			`,
 		},
+	}
+	stepNames := []string{
+		"initial render",
+		"j: topic-a → topic-b",
+		"k: topic-b → topic-a",
+		"j: topic-a → topic-b again",
+		"k: topic-b → topic-a again",
 	}
 
 	var input strings.Builder
-	clearCounts := make([]int, 0, len(steps)-1)
-	for i, step := range steps[1:] {
-		input.WriteRune(step.key)
+	clearCounts := make([]int, 0, len(stepNames)-1)
+	for i, name := range stepNames[1:] {
+		input.WriteRune(steps[name].key)
 		clearCounts = append(clearCounts, (i+1)*2)
 	}
 	input.WriteRune('q')
 	output := runInPTY(t, repo, binary, input.String(), "")
 
 	gotViews := terminalViewsAfterRedraws(output, 90, clearCounts...)
-	require.Len(t, gotViews, len(steps), "capture initial view and one full view after each cursor key")
-	for i, step := range steps {
-		assert.Equal(t, strings.TrimSuffix(step.expected, "\n"), gotViews[i], "full terminal view after %s", step.name)
+	require.Len(t, gotViews, len(stepNames), "capture initial view and one full view after each cursor key")
+	for i, name := range stepNames {
+		expected := strings.TrimSuffix(dedent(steps[name].expected), "\n")
+		assert.Equal(t, expected, gotViews[i], "full terminal view after %s", name)
 	}
 	assert.Equal(t, 8, strings.Count(output, "\033[2K"), "navigation should clear only the old and new branch rows")
 	assert.NotContains(t, output, "\033[0B", "a zero-distance cursor move is interpreted as one line down")
