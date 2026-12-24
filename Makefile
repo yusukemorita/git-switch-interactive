@@ -12,4 +12,5 @@ test:
 
 .PHONY: install
 install: build
+	mkdir -p "$(HOME)/go/bin"
 	mv ./git-switch-interactive "$(HOME)/go/bin/"
