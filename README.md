@@ -6,7 +6,6 @@ A simple tool to interactively switch (and delete) git branches.
 
 ![usage demonstration](./usage.mov)
 
-
 ## Installation
 
 ```
