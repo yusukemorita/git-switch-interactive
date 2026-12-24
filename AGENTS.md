@@ -10,4 +10,5 @@ Single-context. See `docs/agents/domain.md`.
 
 ## Instructions
 
+- Use testify `assert` and `require` for tests
 - After making changes, run `make fmt`, `make build` and `make test`.
