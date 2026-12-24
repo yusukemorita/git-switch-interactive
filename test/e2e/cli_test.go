@@ -11,9 +11,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
@@ -42,22 +44,32 @@ func TestCLIListsEachBranch(t *testing.T) {
 func TestCLIMovesCursorUpAndDown(t *testing.T) {
 	binary := buildCLI(t)
 	repo := makeTestRepository(t)
-	output := runInPTY(t, repo, binary, "jkjkq", "")
-	assert.Equal(t, dedent(`
-		press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
+	steps := []struct {
+		name     string
+		key      rune
+		selected string
+	}{
+		{name: "initial render", selected: "topic-a"},
+		{name: "j: topic-a → topic-b", key: 'j', selected: "topic-b"},
+		{name: "k: topic-b → topic-a", key: 'k', selected: "topic-a"},
+		{name: "j: topic-a → topic-b", key: 'j', selected: "topic-b"},
+		{name: "k: topic-b → topic-a", key: 'k', selected: "topic-a"},
+	}
 
-		   main (current)
-		>  topic-a
-		   topic-b
-		   topic-a
-		>  topic-b
-		   topic-b
-		>  topic-a
-		   topic-a
-		>  topic-b
-		   topic-b
-		>  topic-a
-	`), normalizeTerminalOutput(output))
+	var input strings.Builder
+	clearCounts := make([]int, 0, len(steps)-1)
+	for i, step := range steps[1:] {
+		input.WriteRune(step.key)
+		clearCounts = append(clearCounts, (i+1)*2)
+	}
+	input.WriteRune('q')
+	output := runInPTY(t, repo, binary, input.String(), "")
+
+	gotViews := terminalViewsAfterRedraws(output, 90, clearCounts...)
+	require.Len(t, gotViews, len(steps), "capture initial view and one full view after each cursor key")
+	for i, step := range steps {
+		assert.Equal(t, expectedBranchMenu(step.selected), gotViews[i], "full terminal view after %s", step.name)
+	}
 	assert.Equal(t, 8, strings.Count(output, "\033[2K"), "navigation should clear only the old and new branch rows")
 	assert.NotContains(t, output, "\033[0B", "a zero-distance cursor move is interpreted as one line down")
 }
@@ -151,6 +163,116 @@ func normalizeTerminalOutput(output string) string {
 	output = ansiCSI.ReplaceAllString(output, "")
 	output = strings.TrimSuffix(output, "^D\b\b")
 	return strings.ReplaceAll(output, "\r\n", "\n")
+}
+
+func terminalViewsAfterRedraws(output string, columns int, clearCounts ...int) []string {
+	output = restoreExpectUTF8(output)
+	const rows = 24
+	screen := make([][]string, rows)
+	for row := range screen {
+		screen[row] = make([]string, columns)
+	}
+	cursorRow, cursorColumn := 0, 0
+	clears, nextClearTarget := 0, 0
+	views := make([]string, 0, len(clearCounts)+1)
+	initialCaptured := false
+	data := []byte(output)
+
+	for i := 0; i < len(data); {
+		if data[i] == 0x1b && i+1 < len(data) && data[i+1] == '[' {
+			end := i + 2
+			for end < len(data) && (data[end] < 0x40 || data[end] > 0x7e) {
+				end++
+			}
+			if end == len(data) {
+				break
+			}
+			parameters := string(data[i+2 : end])
+			amount, err := strconv.Atoi(parameters)
+			if err != nil || amount == 0 {
+				amount = 1
+			}
+			command := data[end]
+			if !initialCaptured && (command == 'A' || command == 'B' || command == 'K') {
+				views = append(views, terminalView(screen))
+				initialCaptured = true
+			}
+			switch command {
+			case 'A':
+				cursorRow = max(0, cursorRow-amount)
+			case 'B':
+				cursorRow = min(rows-1, cursorRow+amount)
+			case 'K':
+				if parameters == "2" {
+					clear(screen[cursorRow])
+					clears++
+				}
+			}
+			i = end + 1
+			continue
+		}
+
+		character, size := utf8.DecodeRune(data[i:])
+		i += size
+		switch character {
+		case '\r':
+			cursorColumn = 0
+		case '\n':
+			cursorRow = min(rows-1, cursorRow+1)
+			if nextClearTarget < len(clearCounts) && clears == clearCounts[nextClearTarget] {
+				views = append(views, terminalView(screen))
+				nextClearTarget++
+			}
+		case '\b':
+			cursorColumn = max(0, cursorColumn-1)
+		default:
+			if unicode.Is(unicode.Mn, character) && cursorColumn > 0 {
+				previousColumn := cursorColumn - 1
+				if screen[cursorRow][previousColumn] == "" && previousColumn > 0 {
+					previousColumn--
+				}
+				screen[cursorRow][previousColumn] += string(character)
+				continue
+			}
+			if cursorRow < rows && cursorColumn < columns {
+				screen[cursorRow][cursorColumn] = string(character)
+				if character >= 0x1f000 {
+					cursorColumn += 2
+				} else {
+					cursorColumn++
+				}
+			}
+		}
+	}
+	return views
+}
+
+func terminalView(screen [][]string) string {
+	lastRow := len(screen) - 1
+	for lastRow >= 0 && strings.TrimSpace(strings.Join(screen[lastRow], "")) == "" {
+		lastRow--
+	}
+	lines := make([]string, lastRow+1)
+	for row := 0; row <= lastRow; row++ {
+		lines[row] = strings.TrimRight(strings.Join(screen[row], ""), " ")
+	}
+	return strings.Join(lines, "\n")
+}
+
+func expectedBranchMenu(selected string) string {
+	rows := []string{
+		`press ENTER to switch to the selected branch, press "d" to select a branch for deletion.`,
+		"",
+		"   main (current)",
+	}
+	for _, branch := range []string{"topic-a", "topic-b"} {
+		marker := " "
+		if branch == selected {
+			marker = ">"
+		}
+		rows = append(rows, marker+"  "+branch)
+	}
+	return strings.Join(rows, "\n")
 }
 
 func restoreExpectUTF8(output string) string {
