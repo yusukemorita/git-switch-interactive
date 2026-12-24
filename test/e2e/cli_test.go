@@ -47,13 +47,62 @@ func TestCLIMovesCursorUpAndDown(t *testing.T) {
 	steps := []struct {
 		name     string
 		key      rune
-		selected string
+		expected string
 	}{
-		{name: "initial render", selected: "topic-a"},
-		{name: "j: topic-a → topic-b", key: 'j', selected: "topic-b"},
-		{name: "k: topic-b → topic-a", key: 'k', selected: "topic-a"},
-		{name: "j: topic-a → topic-b", key: 'j', selected: "topic-b"},
-		{name: "k: topic-b → topic-a", key: 'k', selected: "topic-a"},
+		{
+			name: "initial render",
+			expected: dedent(`
+				press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
+
+				   main (current)
+				>  topic-a
+				   topic-b
+			`),
+		},
+		{
+			name: "j: topic-a → topic-b",
+			key:  'j',
+			expected: dedent(`
+				press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
+
+				   main (current)
+				   topic-a
+				>  topic-b
+			`),
+		},
+		{
+			name: "k: topic-b → topic-a",
+			key:  'k',
+			expected: dedent(`
+				press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
+
+				   main (current)
+				>  topic-a
+				   topic-b
+			`),
+		},
+		{
+			name: "j: topic-a → topic-b again",
+			key:  'j',
+			expected: dedent(`
+				press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
+
+				   main (current)
+				   topic-a
+				>  topic-b
+			`),
+		},
+		{
+			name: "k: topic-b → topic-a again",
+			key:  'k',
+			expected: dedent(`
+				press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
+
+				   main (current)
+				>  topic-a
+				   topic-b
+			`),
+		},
 	}
 
 	var input strings.Builder
@@ -68,7 +117,7 @@ func TestCLIMovesCursorUpAndDown(t *testing.T) {
 	gotViews := terminalViewsAfterRedraws(output, 90, clearCounts...)
 	require.Len(t, gotViews, len(steps), "capture initial view and one full view after each cursor key")
 	for i, step := range steps {
-		assert.Equal(t, expectedBranchMenu(step.selected), gotViews[i], "full terminal view after %s", step.name)
+		assert.Equal(t, strings.TrimSuffix(step.expected, "\n"), gotViews[i], "full terminal view after %s", step.name)
 	}
 	assert.Equal(t, 8, strings.Count(output, "\033[2K"), "navigation should clear only the old and new branch rows")
 	assert.NotContains(t, output, "\033[0B", "a zero-distance cursor move is interpreted as one line down")
@@ -257,22 +306,6 @@ func terminalView(screen [][]string) string {
 		lines[row] = strings.TrimRight(strings.Join(screen[row], ""), " ")
 	}
 	return strings.Join(lines, "\n")
-}
-
-func expectedBranchMenu(selected string) string {
-	rows := []string{
-		`press ENTER to switch to the selected branch, press "d" to select a branch for deletion.`,
-		"",
-		"   main (current)",
-	}
-	for _, branch := range []string{"topic-a", "topic-b"} {
-		marker := " "
-		if branch == selected {
-			marker = ">"
-		}
-		rows = append(rows, marker+"  "+branch)
-	}
-	return strings.Join(rows, "\n")
 }
 
 func restoreExpectUTF8(output string) string {
