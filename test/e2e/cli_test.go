@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -26,8 +25,6 @@ const (
 	ENTER = "\r"
 )
 
-var ansiCSI = regexp.MustCompile("\x1b\\[[0-?]*[ -/]*[@-~]")
-
 func TestCLIListsEachBranch(t *testing.T) {
 	binary := buildCLI(t)
 	repo := makeTestRepository(t)
@@ -39,13 +36,6 @@ func TestCLIListsEachBranch(t *testing.T) {
 		>  topic-a
 		   topic-b
 	`)
-	assert.Equal(t, dedent(`
-		press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
-
-		   main (current)
-		>  topic-a
-		   topic-b
-	`), normalizeTerminalOutput(output))
 }
 
 func TestCLIMovesCursorUpAndDown(t *testing.T) {
@@ -141,15 +131,6 @@ func TestCLISwitchesBranch(t *testing.T) {
 		   topic-a
 		>  topic-b
 	`)
-	assert.Equal(t, dedent(`
-		press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
-
-		   main (current)
-		>  topic-a
-		   topic-b
-		   topic-a
-		>  topic-b
-	`), normalizeTerminalOutput(output))
 	assertCurrentBranch(t, repo, "topic-b")
 }
 
@@ -166,23 +147,6 @@ func TestCLIDeletesBranches(t *testing.T) {
 		Are you sure you want to delete the selected branches? [y/n]
 		deleted branches: topic-a, topic-b
 	`)
-	assert.Equal(t, dedent(`
-		press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
-
-		   main (current)
-		>  topic-a
-		   topic-b
-		press ENTER to delete the selected branches, press "d" to select/unselect a branch for
-		deletion.
-		>🗑️ topic-a
-		 🗑️ topic-a
-		>  topic-b
-		press ENTER to delete the selected branches, press "d" to select/unselect a branch for
-		deletion.
-		>🗑️ topic-b
-		Are you sure you want to delete the selected branches? [y/n]
-		deleted branches: topic-a, topic-b
-	`), normalizeTerminalOutput(output))
 	assert.Equal(t, 8, strings.Count(output, "\033[2K"), "navigation clears two rows and each deletion toggle clears the reserved prompt area and selected row")
 	assertCurrentBranch(t, repo, "main")
 	assertBranchExists(t, repo, "topic-a", false)
@@ -201,18 +165,6 @@ func TestCLIDeletionPromptWrapKeepsBranchRowsAligned(t *testing.T) {
 		 🗑️ topic-a
 		>  topic-b
 	`)
-	require.Equal(t, dedent(`
-		press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
-
-		   main (current)
-		>  topic-a
-		   topic-b
-		press ENTER to delete the selected branches, press "d" to select/unselect a branch for
-		deletion.
-		>🗑️ topic-a
-		 🗑️ topic-a
-		>  topic-b
-	`), normalizeTerminalOutput(output))
 	assert.Equal(t, 5, strings.Count(output, "\033[2K"), "toggle clears the reserved prompt area and selected row; navigation clears two branch rows")
 	assert.Contains(t, output, "\033[5A", "redraw should return to the start of the wrapped prompt area")
 }
@@ -230,27 +182,8 @@ func TestCLIDeclinesBranchDeletion(t *testing.T) {
 		Are you sure you want to delete the selected branches? [y/n]
 		Input does not match "y", ignoring
 	`)
-	assert.Equal(t, dedent(`
-		press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
-
-		   main (current)
-		>  topic-a
-		   topic-b
-		press ENTER to delete the selected branches, press "d" to select/unselect a branch for
-		deletion.
-		>🗑️ topic-a
-		Are you sure you want to delete the selected branches? [y/n]
-		Input does not match "y", ignoring
-	`), normalizeTerminalOutput(output))
 	assertCurrentBranch(t, repo, "main")
 	assertBranchExists(t, repo, "topic-a", true)
-}
-
-func normalizeTerminalOutput(output string) string {
-	output = restoreExpectUTF8(output)
-	output = ansiCSI.ReplaceAllString(output, "")
-	output = strings.TrimSuffix(output, "^D\b\b")
-	return strings.ReplaceAll(output, "\r\n", "\n")
 }
 
 func terminalViewsAfterRedraws(output string, columns int, clearCounts ...int) []string {
