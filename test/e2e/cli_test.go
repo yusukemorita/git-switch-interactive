@@ -105,6 +105,27 @@ func TestCLIDeletesBranches(t *testing.T) {
 	assertBranchExists(t, repo, "topic-b", false)
 }
 
+func TestCLIDeletionPromptWrapKeepsBranchRowsAligned(t *testing.T) {
+	binary := buildCLI(t)
+	repo := makeTestRepository(t)
+	output := runInPTY(t, repo, binary, "djq", "")
+
+	require.Equal(t, dedent(`
+		press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
+
+		   main (current)
+		>  topic-a
+		   topic-b
+		press ENTER to delete the selected branches, press "d" to select/unselect a branch for
+		deletion.
+		>🗑️ topic-a
+		 🗑️ topic-a
+		>  topic-b
+	`), normalizeTerminalOutput(output))
+	assert.Equal(t, 5, strings.Count(output, "\033[2K"), "toggle clears the reserved prompt area and selected row; navigation clears two branch rows")
+	assert.Contains(t, output, "\033[5A", "redraw should return to the start of the wrapped prompt area")
+}
+
 func TestCLIDeclinesBranchDeletion(t *testing.T) {
 	binary := buildCLI(t)
 	repo := makeTestRepository(t)
