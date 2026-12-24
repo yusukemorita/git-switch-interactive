@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/yusukemorita/git-switch-interactive/internal/branchmenu"
 	"github.com/yusukemorita/git-switch-interactive/internal/git"
 )
@@ -22,27 +24,20 @@ func TestDrawBranchesRendersCompleteMenu(t *testing.T) {
 	var output bytes.Buffer
 	oldStdout := os.Stdout
 	reader, writer, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	os.Stdout = writer
 	drawBranches(menu, false)
-	if err := writer.Close(); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, writer.Close())
 	os.Stdout = oldStdout
-	if _, err := output.ReadFrom(reader); err != nil {
-		t.Fatal(err)
-	}
-	_ = reader.Close()
+	_, err = output.ReadFrom(reader)
+	require.NoError(t, err)
+	require.NoError(t, reader.Close())
 
 	want := fmt.Sprintf("press ENTER to switch to the selected branch, press \"d\" to select a branch for deletion.\n"+
 		"%s   main (current)%s\n"+
 		"%s>  topic%s\n",
 		COLOUR_CURRENT_BRANCH, COLOUR_RESET, COLOUR_SELECTED_BRANCH, COLOUR_RESET)
-	if output.String() != want {
-		t.Fatalf("menu output differs:\n--- got ---\n%q\n--- want ---\n%q", output.String(), want)
-	}
+	assert.Equal(t, want, output.String(), "complete rendered menu")
 }
 
 func TestCLIUnderPTY(t *testing.T) {
@@ -63,20 +58,12 @@ func TestCLIUnderPTY(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			repo := makeTestRepository(t)
 			output := runInPTY(t, repo, binary, testCase.input, testCase.wantOutput)
-			if !strings.Contains(output, testCase.wantOutput) {
-				t.Fatalf("output %q does not contain %q", output, testCase.wantOutput)
-			}
+			assert.Contains(t, output, testCase.wantOutput)
 			branch, err := exec.Command("git", "-C", repo, "branch", "--show-current").Output()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := strings.TrimSpace(string(branch)); got != testCase.wantBranch {
-				t.Fatalf("current branch = %q, want %q", got, testCase.wantBranch)
-			}
+			require.NoError(t, err)
+			assert.Equal(t, testCase.wantBranch, strings.TrimSpace(string(branch)))
 			_, err = exec.Command("git", "-C", repo, "show-ref", "--verify", "--quiet", "refs/heads/topic").Output()
-			if exists := err == nil; exists != testCase.wantExists {
-				t.Fatalf("topic branch exists = %t, want %t (git error: %v)", exists, testCase.wantExists, err)
-			}
+			assert.Equal(t, testCase.wantExists, err == nil, "topic branch existence (git error: %v)", err)
 		})
 	}
 }
@@ -86,9 +73,8 @@ func buildCLI(t *testing.T) string {
 	binary := filepath.Join(t.TempDir(), "git-switch-interactive")
 	command := exec.Command("go", "build", "-o", binary, ".")
 	command.Dir = "."
-	if output, err := command.CombinedOutput(); err != nil {
-		t.Fatalf("build CLI: %v\n%s", err, output)
-	}
+	output, err := command.CombinedOutput()
+	require.NoError(t, err, "build CLI:\n%s", output)
 	return binary
 }
 
@@ -105,9 +91,8 @@ func makeTestRepository(t *testing.T) string {
 	for _, args := range commands {
 		command := exec.Command(args[0], args[1:]...)
 		command.Dir = repo
-		if output, err := command.CombinedOutput(); err != nil {
-			t.Fatalf("%v: %v\n%s", args, err, output)
-		}
+		output, err := command.CombinedOutput()
+		require.NoError(t, err, "%v:\n%s", args, output)
 	}
 	return repo
 }
@@ -123,18 +108,12 @@ func runInPTY(t *testing.T, repo, binary, input, finalOutput string) string {
 	command := exec.CommandContext(ctx, "script", args...)
 	command.Dir = repo
 	stdin, err := command.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	stdout, err := command.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	var stderr bytes.Buffer
 	command.Stderr = &stderr
-	if err := command.Start(); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, command.Start())
 	output := &bytes.Buffer{}
 	reader := bufio.NewReader(stdout)
 	for !strings.Contains(output.String(), ">  topic") {
@@ -143,14 +122,13 @@ func runInPTY(t *testing.T, repo, binary, input, finalOutput string) string {
 		if err != nil {
 			_ = command.Process.Kill()
 			_ = command.Wait()
-			t.Fatalf("CLI did not render its initial menu: %v\n%s\n%s", err, output, stderr.String())
+			require.NoError(t, err, "CLI did not render its initial menu:\n%s\n%s", output, stderr.String())
 		}
 	}
 	time.Sleep(50 * time.Millisecond)
 	for _, key := range input {
-		if _, err := stdin.Write([]byte(string(key))); err != nil {
-			t.Fatalf("send key: %v", err)
-		}
+		_, err := stdin.Write([]byte(string(key)))
+		require.NoError(t, err, "send key %q", key)
 		if key == 'd' {
 			readPTYOutputUntil(t, reader, output, "\033[3A", &stderr)
 			time.Sleep(50 * time.Millisecond)
@@ -164,12 +142,10 @@ func runInPTY(t *testing.T, repo, binary, input, finalOutput string) string {
 	if strings.Contains(input, "d") {
 		readPTYOutputUntil(t, reader, output, finalOutput, &stderr)
 	}
-	_ = stdin.Close()
+	require.NoError(t, stdin.Close())
 	err = command.Wait()
 	_, _ = output.ReadFrom(reader)
-	if err != nil {
-		t.Fatalf("CLI PTY run failed: %v\n%s\n%s", err, output, stderr.String())
-	}
+	require.NoError(t, err, "CLI PTY run failed:\n%s\n%s", output, stderr.String())
 	return output.String()
 }
 
@@ -178,8 +154,6 @@ func readPTYOutputUntil(t *testing.T, reader *bufio.Reader, output *bytes.Buffer
 	for !strings.Contains(output.String(), marker) {
 		line, err := reader.ReadString('\n')
 		output.WriteString(line)
-		if err != nil {
-			t.Fatalf("CLI output did not contain %q: %v\n%s\n%s", marker, err, output, stderr.String())
-		}
+		require.NoError(t, err, "CLI output did not contain %q:\n%s\n%s", marker, output, stderr.String())
 	}
 }
