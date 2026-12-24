@@ -123,7 +123,7 @@ func main() {
 }
 
 func drawBranches(branchMenu branchmenu.BranchMenu) {
-	fmt.Println("press ENTER to switch to the selected branch, press \"d\" to select a branch for deletion.")
+	fmt.Println("ENTER switches branches; d marks a branch for deletion.")
 	fmt.Printf("%s   %s (current)%s\n", COLOUR_CURRENT_BRANCH, branchMenu.Current.Name, COLOUR_RESET)
 	for i := range branchMenu.Others {
 		fmt.Println(branchRow(branchMenu, i))
@@ -133,9 +133,9 @@ func drawBranches(branchMenu branchmenu.BranchMenu) {
 func drawPrompt(branchMenu branchmenu.BranchMenu) {
 	fmt.Printf("\033[%dA\033[2K", branchMenu.BranchCount()+1)
 	if branchMenu.HasBranchesSelectedForDelete() {
-		fmt.Println("press ENTER to delete the selected branches, press \"d\" to select/unselect a branch for deletion.")
+		fmt.Println("ENTER deletes marked branches; d toggles the mark.")
 	} else {
-		fmt.Println("press ENTER to switch to the selected branch, press \"d\" to select a branch for deletion.")
+		fmt.Println("ENTER switches branches; d marks a branch for deletion.")
 	}
 	// Restore the cursor below the menu for subsequent targeted redraws.
 	fmt.Printf("\033[%dB", branchMenu.BranchCount())

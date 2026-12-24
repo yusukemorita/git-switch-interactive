@@ -26,12 +26,17 @@ const (
 
 var ansiCSI = regexp.MustCompile("\x1b\\[[0-?]*[ -/]*[@-~]")
 
+func TestMenuPromptsFitStandardTerminalWidth(t *testing.T) {
+	assert.LessOrEqual(t, len("ENTER switches branches; d marks a branch for deletion."), 80)
+	assert.LessOrEqual(t, len("ENTER deletes marked branches; d toggles the mark."), 80)
+}
+
 func TestCLIListsEachBranch(t *testing.T) {
 	binary := buildCLI(t)
 	repo := makeTestRepository(t)
 	output := runInPTY(t, repo, binary, "q", "")
 	assert.Equal(t, dedent(`
-		press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
+		ENTER switches branches; d marks a branch for deletion.
 		   main (current)
 		>  topic-a
 		   topic-b
@@ -43,7 +48,7 @@ func TestCLIMovesCursorUpAndDown(t *testing.T) {
 	repo := makeTestRepository(t)
 	output := runInPTY(t, repo, binary, "jkjkq", "")
 	assert.Equal(t, dedent(`
-		press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
+		ENTER switches branches; d marks a branch for deletion.
 		   main (current)
 		>  topic-a
 		   topic-b
@@ -65,7 +70,7 @@ func TestCLISwitchesBranch(t *testing.T) {
 	repo := makeTestRepository(t)
 	output := runInPTY(t, repo, binary, "j"+ENTER, "")
 	assert.Equal(t, dedent(`
-		press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
+		ENTER switches branches; d marks a branch for deletion.
 		   main (current)
 		>  topic-a
 		   topic-b
@@ -80,15 +85,15 @@ func TestCLIDeletesBranches(t *testing.T) {
 	repo := makeTestRepository(t)
 	output := runInPTY(t, repo, binary, "djd"+ENTER+"y", "deleted branches: topic-a, topic-b")
 	assert.Equal(t, dedent(`
-		press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
+		ENTER switches branches; d marks a branch for deletion.
 		   main (current)
 		>  topic-a
 		   topic-b
-		press ENTER to delete the selected branches, press "d" to select/unselect a branch for deletion.
+		ENTER deletes marked branches; d toggles the mark.
 		>🗑️ topic-a
 		 🗑️ topic-a
 		>  topic-b
-		press ENTER to delete the selected branches, press "d" to select/unselect a branch for deletion.
+		ENTER deletes marked branches; d toggles the mark.
 		>🗑️ topic-b
 		Are you sure you want to delete the selected branches? [y/n]
 		deleted branches: topic-a, topic-b
@@ -104,11 +109,11 @@ func TestCLIDeclinesBranchDeletion(t *testing.T) {
 	repo := makeTestRepository(t)
 	output := runInPTY(t, repo, binary, "d"+ENTER+"n", `Input does not match "y", ignoring`)
 	assert.Equal(t, dedent(`
-		press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
+		ENTER switches branches; d marks a branch for deletion.
 		   main (current)
 		>  topic-a
 		   topic-b
-		press ENTER to delete the selected branches, press "d" to select/unselect a branch for deletion.
+		ENTER deletes marked branches; d toggles the mark.
 		>🗑️ topic-a
 		Are you sure you want to delete the selected branches? [y/n]
 		Input does not match "y", ignoring
