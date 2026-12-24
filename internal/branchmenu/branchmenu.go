@@ -40,11 +40,6 @@ func (menu *BranchMenu) CursorIndex() int {
 	return menu.cursorIndex
 }
 
-func (menu *BranchMenu) BranchCount() int {
-	// increment by 1 to count the current branch as well
-	return len(menu.Others) + 1
-}
-
 func (menu *BranchMenu) ToggleCurrentForDelete() {
 	if slices.Contains(menu.SelectedForDelete, menu.SelectedBranch()) {
 		var newSelectedForDelete []git.Branch

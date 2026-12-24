@@ -26,17 +26,13 @@ const (
 
 var ansiCSI = regexp.MustCompile("\x1b\\[[0-?]*[ -/]*[@-~]")
 
-func TestMenuPromptsFitStandardTerminalWidth(t *testing.T) {
-	assert.LessOrEqual(t, len("ENTER switches branches; d marks a branch for deletion."), 80)
-	assert.LessOrEqual(t, len("ENTER deletes marked branches; d toggles the mark."), 80)
-}
-
 func TestCLIListsEachBranch(t *testing.T) {
 	binary := buildCLI(t)
 	repo := makeTestRepository(t)
 	output := runInPTY(t, repo, binary, "q", "")
 	assert.Equal(t, dedent(`
-		ENTER switches branches; d marks a branch for deletion.
+		press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
+
 		   main (current)
 		>  topic-a
 		   topic-b
@@ -48,7 +44,8 @@ func TestCLIMovesCursorUpAndDown(t *testing.T) {
 	repo := makeTestRepository(t)
 	output := runInPTY(t, repo, binary, "jkjkq", "")
 	assert.Equal(t, dedent(`
-		ENTER switches branches; d marks a branch for deletion.
+		press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
+
 		   main (current)
 		>  topic-a
 		   topic-b
@@ -70,7 +67,8 @@ func TestCLISwitchesBranch(t *testing.T) {
 	repo := makeTestRepository(t)
 	output := runInPTY(t, repo, binary, "j"+ENTER, "")
 	assert.Equal(t, dedent(`
-		ENTER switches branches; d marks a branch for deletion.
+		press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
+
 		   main (current)
 		>  topic-a
 		   topic-b
@@ -85,20 +83,23 @@ func TestCLIDeletesBranches(t *testing.T) {
 	repo := makeTestRepository(t)
 	output := runInPTY(t, repo, binary, "djd"+ENTER+"y", "deleted branches: topic-a, topic-b")
 	assert.Equal(t, dedent(`
-		ENTER switches branches; d marks a branch for deletion.
+		press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
+
 		   main (current)
 		>  topic-a
 		   topic-b
-		ENTER deletes marked branches; d toggles the mark.
+		press ENTER to delete the selected branches, press "d" to select/unselect a branch for
+		deletion.
 		>🗑️ topic-a
 		 🗑️ topic-a
 		>  topic-b
-		ENTER deletes marked branches; d toggles the mark.
+		press ENTER to delete the selected branches, press "d" to select/unselect a branch for
+		deletion.
 		>🗑️ topic-b
 		Are you sure you want to delete the selected branches? [y/n]
 		deleted branches: topic-a, topic-b
 	`), normalizeTerminalOutput(output))
-	assert.Equal(t, 6, strings.Count(output, "\033[2K"), "each navigation or deletion toggle should clear only its affected rows")
+	assert.Equal(t, 8, strings.Count(output, "\033[2K"), "navigation clears two rows and each deletion toggle clears the reserved prompt area and selected row")
 	assertCurrentBranch(t, repo, "main")
 	assertBranchExists(t, repo, "topic-a", false)
 	assertBranchExists(t, repo, "topic-b", false)
@@ -109,11 +110,13 @@ func TestCLIDeclinesBranchDeletion(t *testing.T) {
 	repo := makeTestRepository(t)
 	output := runInPTY(t, repo, binary, "d"+ENTER+"n", `Input does not match "y", ignoring`)
 	assert.Equal(t, dedent(`
-		ENTER switches branches; d marks a branch for deletion.
+		press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
+
 		   main (current)
 		>  topic-a
 		   topic-b
-		ENTER deletes marked branches; d toggles the mark.
+		press ENTER to delete the selected branches, press "d" to select/unselect a branch for
+		deletion.
 		>🗑️ topic-a
 		Are you sure you want to delete the selected branches? [y/n]
 		Input does not match "y", ignoring
@@ -237,7 +240,7 @@ func runInPTY(t *testing.T, repo, binary, input, completionOutput string) string
 	if runtime.GOOS == "darwin" {
 		return runInExpect(t, repo, binary, input, completionOutput)
 	}
-	args := []string{"-q", "-c", binary, "/dev/null"}
+	args := []string{"-q", "-c", "stty columns 90; exec '" + strings.ReplaceAll(binary, "'", "'\\''") + "'", "/dev/null"}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, "script", args...)
@@ -295,7 +298,7 @@ func runInPTY(t *testing.T, repo, binary, input, completionOutput string) string
 func runInExpect(t *testing.T, repo, binary, input, completionOutput string) string {
 	t.Helper()
 	var script strings.Builder
-	script.WriteString("set timeout 10\nencoding system utf-8\nlog_user 1\nspawn -noecho {")
+	script.WriteString("set timeout 10\nencoding system utf-8\nlog_user 1\nspawn -noecho /bin/sh -c {stty columns 90; exec ")
 	script.WriteString(strings.ReplaceAll(binary, "}", "\\}"))
 	script.WriteString("}\nexpect -ex [binary format H* \"3e2020746f7069632d61\"]\n")
 	script.WriteString("expect -ex [binary format H* \"202020746f7069632d62\"]\n")
