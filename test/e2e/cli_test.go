@@ -34,7 +34,7 @@ func TestCLIListsEachBranch(t *testing.T) {
 		   main (current)
 		>  topic-a
 		   topic-b
-	`), normalizeTerminalOutput(output), "complete CLI output")
+	`), normalizeTerminalOutput(output))
 }
 
 func TestCLIMovesCursorUpAndDown(t *testing.T) {
@@ -54,7 +54,7 @@ func TestCLIMovesCursorUpAndDown(t *testing.T) {
 		   main (current)
 		>  topic-a
 		   topic-b
-	`), normalizeTerminalOutput(output), "complete CLI output")
+	`), normalizeTerminalOutput(output))
 }
 
 func TestCLISwitchesBranch(t *testing.T) {
@@ -70,7 +70,7 @@ func TestCLISwitchesBranch(t *testing.T) {
 		   main (current)
 		   topic-a
 		>  topic-b
-	`), normalizeTerminalOutput(output), "complete CLI output")
+	`), normalizeTerminalOutput(output))
 	assertCurrentBranch(t, repo, "topic-b")
 }
 
@@ -97,7 +97,7 @@ func TestCLIDeletesBranches(t *testing.T) {
 		>🗑️ topic-b
 		Are you sure you want to delete the selected branches? [y/n]
 		deleted branches: topic-a, topic-b
-	`), normalizeTerminalOutput(output), "complete CLI output")
+	`), normalizeTerminalOutput(output))
 	assertCurrentBranch(t, repo, "main")
 	assertBranchExists(t, repo, "topic-a", false)
 	assertBranchExists(t, repo, "topic-b", false)
@@ -118,7 +118,7 @@ func TestCLIDeclinesBranchDeletion(t *testing.T) {
 		   topic-b
 		Are you sure you want to delete the selected branches? [y/n]
 		Input does not match "y", ignoring
-	`), normalizeTerminalOutput(output), "complete CLI output")
+	`), normalizeTerminalOutput(output))
 	assertCurrentBranch(t, repo, "main")
 	assertBranchExists(t, repo, "topic-a", true)
 }
@@ -172,16 +172,13 @@ func makeTestRepositoryWithBranches(t *testing.T, branchNames ...string) string 
 	t.Helper()
 	repo := t.TempDir()
 	commands := [][]string{
-		{"git", "init", "-b", "main"},
-		{"git", "config", "user.name", "Test"},
-		{"git", "config", "user.email", "test@example.com"},
-		{"git", "commit", "--allow-empty", "-m", "initial", "--date", "2020-01-01T00:00:00Z"},
+		{"init", "-b", "main"},
+		{"config", "user.name", "Test"},
+		{"config", "user.email", "test@example.com"},
+		{"commit", "--allow-empty", "-m", "initial", "--date", "2020-01-01T00:00:00Z"},
 	}
 	for _, args := range commands {
-		command := exec.Command(args[0], args[1:]...)
-		command.Dir = repo
-		output, err := command.CombinedOutput()
-		require.NoError(t, err, "%v:\n%s", args, output)
+		runGitCommand(t, repo, args...)
 	}
 	for i, branchName := range branchNames {
 		commands := [][]string{
