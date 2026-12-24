@@ -36,9 +36,8 @@ func (menu *BranchMenu) SelectedBranch() git.Branch {
 	return menu.Others[menu.cursorIndex]
 }
 
-func (menu *BranchMenu) BranchCount() uint {
-	// increment by 1 to count the current branch as well
-	return uint(len(menu.Others) + 1)
+func (menu *BranchMenu) CursorIndex() int {
+	return menu.cursorIndex
 }
 
 func (menu *BranchMenu) ToggleCurrentForDelete() {
