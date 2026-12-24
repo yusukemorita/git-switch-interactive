@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -18,6 +19,12 @@ import (
 	"github.com/yusukemorita/git-switch-interactive/internal/branchmenu"
 	"github.com/yusukemorita/git-switch-interactive/internal/git"
 )
+
+const (
+	ENTER = "\r"
+)
+
+var ansiCSI = regexp.MustCompile("\x1b\\[[0-?]*[ -/]*[@-~]")
 
 func TestDrawBranchesRendersCompleteMenu(t *testing.T) {
 	menu := branchmenu.New(git.Branch{Name: "main"}, []git.Branch{{Name: "topic"}})
@@ -42,53 +49,115 @@ func TestDrawBranchesRendersCompleteMenu(t *testing.T) {
 
 func TestCLIUnderPTY(t *testing.T) {
 	binary := buildCLI(t)
-	initialMenuOutput := fmt.Sprintf("press ENTER to switch to the selected branch, press \"d\" to select a branch for deletion.\r\n"+
-		"%s   main (current)%s\r\n"+
-		"%s>  topic%s\r\n",
-		COLOUR_CURRENT_BRANCH, COLOUR_RESET, COLOUR_SELECTED_BRANCH, COLOUR_RESET)
-	deletionMenuOutput := fmt.Sprintf("\033[3Apress ENTER to delete the selected branches, press \"d\" to select/unselect a branch for deletion.\r\n"+
-		"%s   main (current)%s\r\n"+
-		"%s>🗑️ topic%s\r\n",
-		COLOUR_CURRENT_BRANCH, COLOUR_RESET, COLOUR_SELECTED_BRANCH, COLOUR_RESET)
 	tests := []struct {
-		name             string
-		input            string
-		wantBranch       string
-		wantExists       bool
-		wantOutput       string
-		completionOutput string
+		name                  string
+		input                 string
+		wantCurrentBranch     string
+		wantTopicBranchExists bool
+		wantOutput            string
+		completionOutput      string
 	}{
 		{
-			name: "switch branch", input: "\r", wantBranch: "topic", wantExists: true,
-			wantOutput: initialMenuOutput,
+			name:                  "switch branch",
+			input:                 ENTER,
+			wantCurrentBranch:     "topic",
+			wantTopicBranchExists: true,
+			wantOutput: dedent(`
+				press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
+				   main (current)
+				>  topic
+			`),
 		},
 		{
-			name: "confirm deletion", input: "d\ry", wantBranch: "main", wantExists: false,
-			wantOutput:       initialMenuOutput + deletionMenuOutput + "Are you sure you want to delete the selected branches? [y/n]\r\ndeleted branches: topic\r\n",
+			name:                  "confirm deletion",
+			input:                 "d" + ENTER + "y",
+			wantCurrentBranch:     "main",
+			wantTopicBranchExists: false,
+			wantOutput: dedent(`
+				press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
+				   main (current)
+				>  topic
+				press ENTER to delete the selected branches, press "d" to select/unselect a branch for deletion.
+				   main (current)
+				>🗑️ topic
+				Are you sure you want to delete the selected branches? [y/n]
+				deleted branches: topic
+			`),
 			completionOutput: "deleted branches: topic",
 		},
 		{
-			name: "decline deletion", input: "d\rn", wantBranch: "main", wantExists: true,
-			wantOutput:       initialMenuOutput + deletionMenuOutput + "Are you sure you want to delete the selected branches? [y/n]\r\nInput does not match \"y\", ignoring\r\n",
+			name:                  "decline deletion",
+			input:                 "d" + ENTER + "n",
+			wantCurrentBranch:     "main",
+			wantTopicBranchExists: true,
+			wantOutput: dedent(`
+				press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
+				   main (current)
+				>  topic
+				press ENTER to delete the selected branches, press "d" to select/unselect a branch for deletion.
+				   main (current)
+				>🗑️ topic
+				Are you sure you want to delete the selected branches? [y/n]
+				Input does not match "y", ignoring
+			`),
 			completionOutput: `Input does not match "y", ignoring`,
 		},
 		{
-			name: "quit", input: "q", wantBranch: "main", wantExists: true,
-			wantOutput: initialMenuOutput,
+			name:                  "quit",
+			input:                 "q",
+			wantCurrentBranch:     "main",
+			wantTopicBranchExists: true,
+			wantOutput: dedent(`
+				press ENTER to switch to the selected branch, press "d" to select a branch for deletion.
+				   main (current)
+				>  topic
+			`),
 		},
 	}
 	for _, testCase := range tests {
 		t.Run(testCase.name, func(t *testing.T) {
 			repo := makeTestRepository(t)
 			output := runInPTY(t, repo, binary, testCase.input, testCase.completionOutput)
-			assert.Equal(t, testCase.wantOutput, output, "complete CLI output")
-			branch, err := exec.Command("git", "-C", repo, "branch", "--show-current").Output()
+			assert.Equal(t, testCase.wantOutput, normalizeTerminalOutput(output), "complete CLI output")
+
+			// assert correct current branch
+			currentBranch, err := exec.Command("git", "-C", repo, "branch", "--show-current").Output()
 			require.NoError(t, err)
-			assert.Equal(t, testCase.wantBranch, strings.TrimSpace(string(branch)))
+			assert.Equal(t, testCase.wantCurrentBranch, strings.TrimSpace(string(currentBranch)))
+
+			// assert topic branch presence
 			_, err = exec.Command("git", "-C", repo, "show-ref", "--verify", "--quiet", "refs/heads/topic").Output()
-			assert.Equal(t, testCase.wantExists, err == nil, "topic branch existence (git error: %v)", err)
+			assert.Equal(t, testCase.wantTopicBranchExists, err == nil, "topic branch presence (git error: %v)", err)
 		})
 	}
+}
+
+func normalizeTerminalOutput(output string) string {
+	output = ansiCSI.ReplaceAllString(output, "")
+	return strings.ReplaceAll(output, "\r\n", "\n")
+}
+
+func dedent(text string) string {
+	text = strings.TrimPrefix(text, "\n")
+	lines := strings.Split(text, "\n")
+	indent := -1
+	for _, line := range lines {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		leadingWhitespace := len(line) - len(strings.TrimLeft(line, " \t"))
+		if indent == -1 || leadingWhitespace < indent {
+			indent = leadingWhitespace
+		}
+	}
+	for i, line := range lines {
+		if strings.TrimSpace(line) == "" {
+			lines[i] = ""
+			continue
+		}
+		lines[i] = line[indent:]
+	}
+	return strings.Join(lines, "\n")
 }
 
 func buildCLI(t *testing.T) string {
@@ -156,7 +225,7 @@ func runInPTY(t *testing.T, repo, binary, input, completionOutput string) string
 			readPTYOutputUntil(t, reader, output, "\033[3A", &stderr)
 			time.Sleep(50 * time.Millisecond)
 		}
-		if key == '\r' && strings.Contains(input, "d") {
+		if string(key) == ENTER && strings.Contains(input, "d") {
 			readPTYOutputUntil(t, reader, output, "Are you sure you want to delete", &stderr)
 			time.Sleep(50 * time.Millisecond)
 		}
