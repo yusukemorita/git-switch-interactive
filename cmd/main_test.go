@@ -42,23 +42,46 @@ func TestDrawBranchesRendersCompleteMenu(t *testing.T) {
 
 func TestCLIUnderPTY(t *testing.T) {
 	binary := buildCLI(t)
+	initialMenuOutput := fmt.Sprintf("press ENTER to switch to the selected branch, press \"d\" to select a branch for deletion.\r\n"+
+		"%s   main (current)%s\r\n"+
+		"%s>  topic%s\r\n",
+		COLOUR_CURRENT_BRANCH, COLOUR_RESET, COLOUR_SELECTED_BRANCH, COLOUR_RESET)
+	deletionMenuOutput := fmt.Sprintf("\033[3Apress ENTER to delete the selected branches, press \"d\" to select/unselect a branch for deletion.\r\n"+
+		"%s   main (current)%s\r\n"+
+		"%s>🗑️ topic%s\r\n",
+		COLOUR_CURRENT_BRANCH, COLOUR_RESET, COLOUR_SELECTED_BRANCH, COLOUR_RESET)
 	tests := []struct {
-		name       string
-		input      string
-		wantBranch string
-		wantExists bool
-		wantOutput string
+		name             string
+		input            string
+		wantBranch       string
+		wantExists       bool
+		wantOutput       string
+		completionOutput string
 	}{
-		{name: "switch branch", input: "\r", wantBranch: "topic", wantExists: true, wantOutput: "press ENTER to switch"},
-		{name: "confirm deletion", input: "d\ry", wantBranch: "main", wantExists: false, wantOutput: "deleted branches: topic"},
-		{name: "decline deletion", input: "d\rn", wantBranch: "main", wantExists: true, wantOutput: `Input does not match "y", ignoring`},
-		{name: "quit", input: "q", wantBranch: "main", wantExists: true, wantOutput: "press ENTER to switch"},
+		{
+			name: "switch branch", input: "\r", wantBranch: "topic", wantExists: true,
+			wantOutput: initialMenuOutput,
+		},
+		{
+			name: "confirm deletion", input: "d\ry", wantBranch: "main", wantExists: false,
+			wantOutput:       initialMenuOutput + deletionMenuOutput + "Are you sure you want to delete the selected branches? [y/n]\r\ndeleted branches: topic\r\n",
+			completionOutput: "deleted branches: topic",
+		},
+		{
+			name: "decline deletion", input: "d\rn", wantBranch: "main", wantExists: true,
+			wantOutput:       initialMenuOutput + deletionMenuOutput + "Are you sure you want to delete the selected branches? [y/n]\r\nInput does not match \"y\", ignoring\r\n",
+			completionOutput: `Input does not match "y", ignoring`,
+		},
+		{
+			name: "quit", input: "q", wantBranch: "main", wantExists: true,
+			wantOutput: initialMenuOutput,
+		},
 	}
 	for _, testCase := range tests {
 		t.Run(testCase.name, func(t *testing.T) {
 			repo := makeTestRepository(t)
-			output := runInPTY(t, repo, binary, testCase.input, testCase.wantOutput)
-			assert.Contains(t, output, testCase.wantOutput)
+			output := runInPTY(t, repo, binary, testCase.input, testCase.completionOutput)
+			assert.Equal(t, testCase.wantOutput, output, "complete CLI output")
 			branch, err := exec.Command("git", "-C", repo, "branch", "--show-current").Output()
 			require.NoError(t, err)
 			assert.Equal(t, testCase.wantBranch, strings.TrimSpace(string(branch)))
@@ -97,7 +120,7 @@ func makeTestRepository(t *testing.T) string {
 	return repo
 }
 
-func runInPTY(t *testing.T, repo, binary, input, finalOutput string) string {
+func runInPTY(t *testing.T, repo, binary, input, completionOutput string) string {
 	t.Helper()
 	args := []string{"-q", "-c", binary, "/dev/null"}
 	if runtime.GOOS == "darwin" {
@@ -140,7 +163,7 @@ func runInPTY(t *testing.T, repo, binary, input, finalOutput string) string {
 		time.Sleep(50 * time.Millisecond)
 	}
 	if strings.Contains(input, "d") {
-		readPTYOutputUntil(t, reader, output, finalOutput, &stderr)
+		readPTYOutputUntil(t, reader, output, completionOutput, &stderr)
 	}
 	require.NoError(t, stdin.Close())
 	err = command.Wait()
